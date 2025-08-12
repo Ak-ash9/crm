@@ -1,0 +1,1000 @@
+import express from 'express';
+import Customer from '../models/Customer.js';
+import Order from '../models/Order.js';
+import Campaign from '../models/Campaign.js';
+import User from '../models/User.js';
+import { authenticateToken } from '../utils/jwt.js';
+
+const router = express.Router();
+
+// Apply authentication to all routes
+router.use(authenticateToken);
+
+// @route   GET /api/dashboard/stats
+// @desc    Get dashboard statistics
+// @access  Private
+router.get('/stats', async (req, res) => {
+  try {
+    const [customerStats, orderStats, campaignStats, userStats] = await Promise.all([
+      // Customer stats
+      Customer.aggregate([
+        { $match: { isActive: true } },
+        {
+          $group: {
+            _id: null,
+            totalCustomers: { $sum: 1 },
+            activeCustomers: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+            newCustomersThisMonth: {
+              $sum: {
+                $cond: [
+                  { $gte: ['$createdAt', new Date(new Date().getFullYear(), new Date().getMonth(), 1)] },
+                  1,
+                  0
+                ]
+// @route   GET /api/dashboard/customer-growth-daily
+// @desc    Get daily customer growth data
+// @access  Private
+router.get('/customer-growth-daily', async (req, res) => {
+  try {
+    const { days = 30 } = req.query; // Default to 30 days
+    const daysBack = parseInt(days);
+
+    // Calculate the start date (X days ago)
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - daysBack);
+
+    // Get daily customer growth data
+    const customerGrowthData = await Customer.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate },
+          isActive: true
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$createdAt' },
+            month: { $month: '$createdAt' },
+            day: { $dayOfMonth: '$createdAt' }
+          },
+          count: { $sum: 1 }
+        }
+      },
+      {
+        $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 }
+      }
+    ]);
+
+    // Format data for chart
+    const chartData = customerGrowthData.map(item => ({
+      date: `${item._id.year}-${String(item._id.month).padStart(2, '0')}-${String(item._id.day).padStart(2, '0')}`,
+      customers: item.count
+    }));
+
+    res.json({
+      success: true,
+      data: chartData
+    });
+
+  } catch (error) {
+    console.error('Get customer growth daily error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+}
+            }
+          }
+        }
+      ]),
+
+      // Order stats
+      Order.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalOrders: { $sum: 1 },
+            totalRevenue: { $sum: '$total' },
+            pendingOrders: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] } },
+            processingOrders: { $sum: { $cond: [{ $eq: ['$status', 'processing'] }, 1, 0] } },
+            shippedOrders: { $sum: { $cond: [{ $eq: ['$status', 'shipped'] }, 1, 0] } },
+            deliveredOrders: { $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, 1, 0] } },
+            averageOrderValue: { $avg: '$total' },
+            revenueThisMonth: {
+              $sum: {
+                $cond: [
+                  { $gte: ['$createdAt', new Date(new Date().getFullYear(), new Date().getMonth(), 1)] },
+                  '$total',
+                  0
+                ]
+              }
+            }
+          }
+        }
+      ]),
+
+      // Campaign stats
+      Campaign.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalCampaigns: { $sum: 1 },
+            activeCampaigns: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+            completedCampaigns: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] } },
+            totalBudget: { $sum: '$budget' },
+            totalSpent: { $sum: '$spent' }
+          }
+        }
+      ]),
+
+      // User stats
+      User.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalUsers: { $sum: 1 },
+            activeUsers: { $sum: { $cond: [{ $eq: ['$isActive', true] }, 1, 0] } },
+            adminUsers: { $sum: { $cond: [{ $eq: ['$role', 'admin'] }, 1, 0] } },
+            marketingUsers: { $sum: { $cond: [{ $eq: ['$role', 'marketing'] }, 1, 0] } },
+            supportUsers: { $sum: { $cond: [{ $eq: ['$role', 'support'] }, 1, 0] } }
+          }
+        }
+      ])
+    ]);
+
+    const stats = {
+      customers: customerStats[0] || { totalCustomers: 0, activeCustomers: 0, newCustomersThisMonth: 0 },
+      orders: orderStats[0] || { 
+        totalOrders: 0, 
+        totalRevenue: 0, 
+        pendingOrders: 0, 
+        processingOrders: 0, 
+        shippedOrders: 0, 
+        deliveredOrders: 0, 
+        averageOrderValue: 0,
+        revenueThisMonth: 0
+      },
+      campaigns: campaignStats[0] || { 
+        totalCampaigns: 0, 
+        activeCampaigns: 0, 
+        completedCampaigns: 0, 
+        totalBudget: 0, 
+        totalSpent: 0 
+      },
+      users: userStats[0] || { 
+        totalUsers: 0, 
+        activeUsers: 0, 
+        adminUsers: 0, 
+        marketingUsers: 0, 
+        supportUsers: 0 
+      }
+    };
+
+    res.json({
+      success: true,
+      data: stats
+    });
+
+  } catch (error) {
+    console.error('Get dashboard stats error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+// @route   GET /api/dashboard/sales-chart
+// @desc    Get sales chart data for specified period
+// @access  Private
+router.get('/sales-chart', async (req, res) => {
+  try {
+    const period = req.query.period || '30d';
+    let daysBack = 30;
+    
+    if (period === '7d') daysBack = 7;
+    else if (period === '30d') daysBack = 30;
+    else if (period === '90d') daysBack = 90;
+    
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - daysBack);
+
+    const salesData = await Order.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate },
+          status: { $ne: 'cancelled' }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$createdAt' },
+            month: { $month: '$createdAt' },
+            day: { $dayOfMonth: '$createdAt' }
+          },
+          revenue: { $sum: '$total' },
+          orders: { $sum: 1 }
+        }
+      },
+      {
+        $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 }
+      }
+    ]);
+
+    // Format data for chart
+    const chartData = salesData.map(item => ({
+      date: `${item._id.year}-${String(item._id.month).padStart(2, '0')}-${String(item._id.day).padStart(2, '0')}`,
+      revenue: item.revenue,
+      orders: item.orders
+    }));
+
+    res.json({
+      success: true,
+      data: chartData
+    });
+
+  } catch (error) {
+    console.error('Get sales chart error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+// @route   GET /api/dashboard/recent-activity
+// @desc    Get recent activity feed with enhanced details
+// @access  Private
+router.get('/recent-activity', async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 15;
+    const days = parseInt(req.query.days) || 30; // Look back period
+    
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+
+    // Get recent orders with more details
+    const recentOrders = await Order.find({
+      createdAt: { $gte: startDate }
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .populate('customerId', 'name email segment')
+      .select('orderNumber total status createdAt customerInfo paymentStatus items');
+
+    // Get recent customers with more context
+    const recentCustomers = await Customer.find({
+      createdAt: { $gte: startDate }
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .select('name email status createdAt segment region totalSpent');
+
+    // Get recent campaigns with status tracking
+    const recentCampaigns = await Campaign.find({
+      createdAt: { $gte: startDate }
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .populate('createdBy', 'name')
+      .select('name type status createdAt budget targetAudience createdBy');
+
+    // Helper function to get relative time
+    const getTimeAgo = (date) => {
+      const now = new Date();
+      const diffInMinutes = Math.floor((now - new Date(date)) / (1000 * 60));
+      
+      if (diffInMinutes < 1) return 'Just now';
+      if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
+      if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
+      return `${Math.floor(diffInMinutes / 1440)}d ago`;
+    };
+
+    // Enhanced activity mapping with icons and better descriptions
+    const activities = [
+      ...recentOrders.map(order => {
+        const customerName = order.customerInfo?.name || order.customerId?.name || 'Unknown Customer';
+        const itemCount = order.items ? order.items.length : 0;
+        
+        let statusColor = 'gray';
+        let statusIcon = '📦';
+        
+        switch (order.status) {
+          case 'pending': statusColor = 'yellow'; statusIcon = '⏳'; break;
+          case 'confirmed': statusColor = 'blue'; statusIcon = '✅'; break;
+          case 'processing': statusColor = 'orange'; statusIcon = '🔄'; break;
+          case 'shipped': statusColor = 'purple'; statusIcon = '🚚'; break;
+          case 'delivered': statusColor = 'green'; statusIcon = '📋'; break;
+          case 'cancelled': statusColor = 'red'; statusIcon = '❌'; break;
+        }
+
+        return {
+          id: order._id,
+          type: 'order',
+          icon: statusIcon,
+          title: `New Order ${order.orderNumber || '#' + order._id.toString().slice(-6)}`,
+          description: `${customerName} placed an order with ${itemCount} item${itemCount !== 1 ? 's' : ''} worth $${order.total.toFixed(2)}`,
+          status: order.status,
+          statusColor,
+          timestamp: order.createdAt,
+          timeAgo: getTimeAgo(order.createdAt),
+          metadata: {
+            orderId: order._id,
+            amount: order.total,
+            customer: customerName,
+            paymentStatus: order.paymentStatus,
+            itemCount: itemCount
+          }
+        };
+      }),
+      
+      ...recentCustomers.map(customer => {
+        let segmentIcon = '👤';
+        let segmentColor = 'blue';
+        
+        switch (customer.segment) {
+          case 'premium': segmentIcon = '👑'; segmentColor = 'gold'; break;
+          case 'vip': segmentIcon = '⭐'; segmentColor = 'purple'; break;
+          case 'regular': segmentIcon = '👤'; segmentColor = 'blue'; break;
+          case 'new': segmentIcon = '🌟'; segmentColor = 'green'; break;
+        }
+
+        return {
+          id: customer._id,
+          type: 'customer',
+          icon: segmentIcon,
+          title: 'New Customer Registration',
+          description: `${customer.name} (${customer.segment || 'new'} customer) from ${customer.region || 'unknown region'} joined the platform`,
+          status: customer.status,
+          statusColor: segmentColor,
+          timestamp: customer.createdAt,
+          timeAgo: getTimeAgo(customer.createdAt),
+          metadata: {
+            customerId: customer._id,
+            email: customer.email,
+            segment: customer.segment,
+            region: customer.region,
+            totalSpent: customer.totalSpent || 0
+          }
+        };
+      }),
+      
+      ...recentCampaigns.map(campaign => {
+        let campaignIcon = '📢';
+        let statusColor = 'gray';
+        
+        switch (campaign.type) {
+          case 'email': campaignIcon = '📧'; break;
+          case 'sms': campaignIcon = '📱'; break;
+          case 'social_media': campaignIcon = '📱'; break;
+          case 'paid_ads': campaignIcon = '💰'; break;
+          case 'content': campaignIcon = '📝'; break;
+          case 'webinar': campaignIcon = '🎥'; break;
+          case 'event': campaignIcon = '🎪'; break;
+        }
+        
+        switch (campaign.status) {
+          case 'draft': statusColor = 'gray'; break;
+          case 'scheduled': statusColor = 'blue'; break;
+          case 'active': statusColor = 'green'; break;
+          case 'paused': statusColor = 'yellow'; break;
+          case 'completed': statusColor = 'green'; break;
+          case 'cancelled': statusColor = 'red'; break;
+        }
+
+        const audienceSize = campaign.targetAudience?.totalSize || 0;
+        const createdBy = campaign.createdBy?.name || 'Unknown User';
+
+        return {
+          id: campaign._id,
+          type: 'campaign',
+          icon: campaignIcon,
+          title: `Campaign: ${campaign.name}`,
+          description: `${campaign.type.replace('_', ' ')} campaign created by ${createdBy}, targeting ${audienceSize} customers`,
+          status: campaign.status,
+          statusColor,
+          timestamp: campaign.createdAt,
+          timeAgo: getTimeAgo(campaign.createdAt),
+          metadata: {
+            campaignId: campaign._id,
+            campaignType: campaign.type,
+            budget: campaign.budget,
+            audienceSize,
+            createdBy
+          }
+        };
+      })
+    ];
+
+    // Sort by timestamp and limit
+    activities.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    const recentActivity = activities.slice(0, limit);
+
+    // Add summary statistics
+    const summary = {
+      total: recentActivity.length,
+      byType: {
+        orders: recentActivity.filter(a => a.type === 'order').length,
+        customers: recentActivity.filter(a => a.type === 'customer').length,
+        campaigns: recentActivity.filter(a => a.type === 'campaign').length
+      },
+      timeframe: `Last ${days} days`
+    };
+
+    res.json({
+      success: true,
+      data: {
+        activities: recentActivity,
+        summary
+      }
+    });
+
+  } catch (error) {
+    console.error('Get recent activity error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+// @route   GET /api/dashboard/region-analytics
+// @desc    Get customer and order analytics by region
+// @access  Private
+router.get('/region-analytics', async (req, res) => {
+  try {
+    const [customersByRegion, ordersByRegion] = await Promise.all([
+      // Customer distribution by region
+      Customer.aggregate([
+        { $match: { isActive: true } },
+        {
+          $group: {
+            _id: '$region',
+            count: { $sum: 1 },
+            activeCustomers: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+            totalSpent: { $sum: '$totalSpent' }
+          }
+        },
+        {
+          $project: {
+            region: '$_id',
+            count: 1,
+            activeCustomers: 1,
+            totalSpent: 1,
+            _id: 0
+          }
+        },
+        { $sort: { count: -1 } }
+      ]),
+
+      // Orders by customer region
+      Order.aggregate([
+        {
+          $lookup: {
+            from: 'customers',
+            localField: 'customerId',
+            foreignField: '_id',
+            as: 'customer'
+          }
+        },
+        { $unwind: '$customer' },
+        {
+          $group: {
+            _id: '$customer.region',
+            orderCount: { $sum: 1 },
+            totalRevenue: { $sum: '$total' },
+            averageOrderValue: { $avg: '$total' }
+          }
+        },
+        {
+          $project: {
+            region: '$_id',
+            orderCount: 1,
+            totalRevenue: 1,
+            averageOrderValue: { $round: ['$averageOrderValue', 2] },
+            _id: 0
+          }
+        },
+        { $sort: { orderCount: -1 } }
+      ])
+    ]);
+
+    // Ensure all regions are represented with 0 values if no data
+    const allRegions = ['north', 'south', 'east', 'west', 'central'];
+    
+    const customerRegionData = allRegions.map(region => {
+      const found = customersByRegion.find(item => item.region === region);
+      return {
+        region: region.charAt(0).toUpperCase() + region.slice(1),
+        count: found ? found.count : 0,
+        activeCustomers: found ? found.activeCustomers : 0,
+        totalSpent: found ? found.totalSpent : 0
+      };
+    });
+
+    const orderRegionData = allRegions.map(region => {
+      const found = ordersByRegion.find(item => item.region === region);
+      return {
+        region: region.charAt(0).toUpperCase() + region.slice(1),
+        orderCount: found ? found.orderCount : 0,
+        totalRevenue: found ? found.totalRevenue : 0,
+        averageOrderValue: found ? found.averageOrderValue : 0
+      };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        customersByRegion: customerRegionData,
+        ordersByRegion: orderRegionData
+      }
+    });
+
+  } catch (error) {
+    console.error('Get region analytics error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+// @route   GET /api/dashboard/customer-segments-monthly
+// @desc    Get customer segments growth by month with graph data
+// @access  Private
+router.get('/customer-segments-monthly', async (req, res) => {
+  try {
+    const { months = 12 } = req.query; // Default to 12 months
+    const monthsBack = parseInt(months);
+    
+    // Calculate the start date (X months ago)
+    const startDate = new Date();
+    startDate.setMonth(startDate.getMonth() - monthsBack);
+    startDate.setDate(1); // Start from the first day of the month
+    
+    // Get customers grouped by segment and month
+    const customerSegmentData = await Customer.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate },
+          isActive: true
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$createdAt' },
+            month: { $month: '$createdAt' },
+            segment: '$segment'
+          },
+          count: { $sum: 1 },
+          totalSpent: { $sum: '$totalSpent' }
+        }
+      },
+      {
+        $sort: { '_id.year': 1, '_id.month': 1, '_id.segment': 1 }
+      }
+    ]);
+
+    // Get all possible segments
+    const segments = ['premium', 'regular', 'vip', 'new'];
+    
+    // Create an array of the last X months
+    const monthsArray = [];
+    for (let i = monthsBack - 1; i >= 0; i--) {
+      const date = new Date();
+      date.setMonth(date.getMonth() - i);
+      monthsArray.push({
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        monthName: date.toLocaleString('default', { month: 'long', year: 'numeric' })
+      });
+    }
+
+    // Format data for chart - create complete dataset with all months and segments
+    const chartData = monthsArray.map(monthInfo => {
+      const monthData = {
+        month: monthInfo.monthName,
+        year: monthInfo.year,
+        monthNumber: monthInfo.month,
+        totalCustomers: 0
+      };
+
+      // Add data for each segment
+      segments.forEach(segment => {
+        const segmentData = customerSegmentData.find(item => 
+          item._id.year === monthInfo.year && 
+          item._id.month === monthInfo.month && 
+          item._id.segment === segment
+        );
+        
+        monthData[segment] = segmentData ? segmentData.count : 0;
+        monthData.totalCustomers += monthData[segment];
+      });
+
+      return monthData;
+    });
+
+    // Calculate segment totals and percentages
+    const segmentSummary = segments.map(segment => {
+      const total = chartData.reduce((sum, month) => sum + month[segment], 0);
+      const totalCustomers = chartData.reduce((sum, month) => sum + month.totalCustomers, 0);
+      
+      return {
+        segment: segment.charAt(0).toUpperCase() + segment.slice(1),
+        total,
+        percentage: totalCustomers > 0 ? ((total / totalCustomers) * 100).toFixed(1) : 0
+      };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        chartData,
+        segmentSummary,
+        totalPeriod: `${monthsBack} months`,
+        dateRange: {
+          from: startDate.toISOString().split('T')[0],
+          to: new Date().toISOString().split('T')[0]
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error('Get customer segments monthly error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+// @route   GET /api/dashboard/revenue-trend-monthly
+// @desc    Get monthly revenue trend with detailed breakdown
+// @access  Private
+router.get('/revenue-trend-monthly', async (req, res) => {
+  try {
+    const { months = 12 } = req.query; // Default to 12 months
+    const monthsBack = parseInt(months);
+    
+    // Calculate the start date (X months ago)
+    const startDate = new Date();
+    startDate.setMonth(startDate.getMonth() - monthsBack);
+    startDate.setDate(1); // Start from the first day of the month
+    
+    // Get revenue data grouped by month
+    const revenueData = await Order.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate },
+          status: { $nin: ['cancelled', 'refunded'] } // Exclude cancelled and refunded orders
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$createdAt' },
+            month: { $month: '$createdAt' }
+          },
+          totalRevenue: { $sum: '$total' },
+          orderCount: { $sum: 1 },
+          averageOrderValue: { $avg: '$total' },
+          // Revenue breakdown by payment status
+          paidRevenue: {
+            $sum: {
+              $cond: [{ $eq: ['$paymentStatus', 'paid'] }, '$total', 0]
+            }
+          },
+          pendingRevenue: {
+            $sum: {
+              $cond: [{ $eq: ['$paymentStatus', 'pending'] }, '$total', 0]
+            }
+          },
+          // Order status breakdown
+          deliveredOrders: {
+            $sum: {
+              $cond: [{ $eq: ['$status', 'delivered'] }, 1, 0]
+            }
+          },
+          shippedOrders: {
+            $sum: {
+              $cond: [{ $eq: ['$status', 'shipped'] }, 1, 0]
+            }
+          },
+          processingOrders: {
+            $sum: {
+              $cond: [{ $eq: ['$status', 'processing'] }, 1, 0]
+            }
+          }
+        }
+      },
+      {
+        $sort: { '_id.year': 1, '_id.month': 1 }
+      }
+    ]);
+
+    // Create an array of the last X months
+    const monthsArray = [];
+    for (let i = monthsBack - 1; i >= 0; i--) {
+      const date = new Date();
+      date.setMonth(date.getMonth() - i);
+      monthsArray.push({
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        monthName: date.toLocaleString('default', { month: 'long' }),
+        fullMonthName: date.toLocaleString('default', { month: 'long', year: 'numeric' })
+      });
+    }
+
+    // Format data for chart - ensure all months are included
+    const chartData = monthsArray.map(monthInfo => {
+      const monthData = revenueData.find(item => 
+        item._id.year === monthInfo.year && item._id.month === monthInfo.month
+      );
+
+      return {
+        month: monthInfo.monthName,
+        fullMonth: monthInfo.fullMonthName,
+        year: monthInfo.year,
+        monthNumber: monthInfo.month,
+        totalRevenue: monthData ? parseFloat(monthData.totalRevenue.toFixed(2)) : 0,
+        orderCount: monthData ? monthData.orderCount : 0,
+        averageOrderValue: monthData ? parseFloat(monthData.averageOrderValue.toFixed(2)) : 0,
+        paidRevenue: monthData ? parseFloat(monthData.paidRevenue.toFixed(2)) : 0,
+        pendingRevenue: monthData ? parseFloat(monthData.pendingRevenue.toFixed(2)) : 0,
+        deliveredOrders: monthData ? monthData.deliveredOrders : 0,
+        shippedOrders: monthData ? monthData.shippedOrders : 0,
+        processingOrders: monthData ? monthData.processingOrders : 0
+      };
+    });
+
+    // Calculate summary statistics
+    const summary = {
+      totalRevenue: chartData.reduce((sum, month) => sum + month.totalRevenue, 0),
+      totalOrders: chartData.reduce((sum, month) => sum + month.orderCount, 0),
+      averageMonthlyRevenue: chartData.reduce((sum, month) => sum + month.totalRevenue, 0) / monthsBack,
+      highestMonth: chartData.reduce((max, month) => 
+        month.totalRevenue > (max?.totalRevenue || 0) ? month : max, null
+      ),
+      lowestMonth: chartData.reduce((min, month) => 
+        month.totalRevenue < (min?.totalRevenue || Infinity) ? month : min, null
+      ),
+      growthRate: null // Calculate growth rate from first to last month
+    };
+
+    // Calculate growth rate (comparing last month to first month)
+    if (chartData.length >= 2) {
+      const firstMonth = chartData[0].totalRevenue;
+      const lastMonth = chartData[chartData.length - 1].totalRevenue;
+      if (firstMonth > 0) {
+        summary.growthRate = (((lastMonth - firstMonth) / firstMonth) * 100).toFixed(1);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        chartData,
+        summary: {
+          ...summary,
+          totalRevenue: parseFloat(summary.totalRevenue.toFixed(2)),
+          averageMonthlyRevenue: parseFloat(summary.averageMonthlyRevenue.toFixed(2))
+        },
+        totalPeriod: `${monthsBack} months`,
+        dateRange: {
+          from: startDate.toISOString().split('T')[0],
+          to: new Date().toISOString().split('T')[0]
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error('Get revenue trend monthly error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+// @route   GET /api/dashboard/analytics-overview
+// @desc    Get combined analytics overview with key metrics
+// @access  Private
+router.get('/analytics-overview', async (req, res) => {
+  try {
+    const { months = 6 } = req.query; // Default to 6 months for overview
+    const monthsBack = parseInt(months);
+    
+    // Calculate the start date
+    const startDate = new Date();
+    startDate.setMonth(startDate.getMonth() - monthsBack);
+    startDate.setDate(1);
+    
+    const [customerGrowth, revenueGrowth, topSegments] = await Promise.all([
+      // Customer growth by month
+      Customer.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: startDate },
+            isActive: true
+          }
+        },
+        {
+          $group: {
+            _id: {
+              year: { $year: '$createdAt' },
+              month: { $month: '$createdAt' }
+            },
+            newCustomers: { $sum: 1 }
+          }
+        },
+        {
+          $sort: { '_id.year': 1, '_id.month': 1 }
+        }
+      ]),
+
+      // Revenue growth by month
+      Order.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: startDate },
+            status: { $nin: ['cancelled', 'refunded'] }
+          }
+        },
+        {
+          $group: {
+            _id: {
+              year: { $year: '$createdAt' },
+              month: { $month: '$createdAt' }
+            },
+            monthlyRevenue: { $sum: '$total' },
+            orderCount: { $sum: 1 }
+          }
+        },
+        {
+          $sort: { '_id.year': 1, '_id.month': 1 }
+        }
+      ]),
+
+      // Top customer segments
+      Customer.aggregate([
+        {
+          $match: { isActive: true }
+        },
+        {
+          $group: {
+            _id: '$segment',
+            customerCount: { $sum: 1 },
+            totalValue: { $sum: '$totalSpent' },
+            averageValue: { $avg: '$totalSpent' }
+          }
+        },
+        {
+          $sort: { customerCount: -1 }
+        }
+      ])
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        customerGrowth,
+        revenueGrowth,
+        topSegments,
+        period: `${monthsBack} months`,
+        generatedAt: new Date().toISOString()
+      }
+    });
+
+  } catch (error) {
+    console.error('Get analytics overview error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+// @route   GET /api/dashboard/customer-growth-daily
+// @desc    Get daily customer growth data for analytics
+// @access  Private
+router.get('/customer-growth-daily', async (req, res) => {
+  try {
+    const { days = 30 } = req.query; // Default to 30 days
+    const daysBack = parseInt(days);
+
+    // Calculate the start date (X days ago)
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - daysBack);
+    startDate.setHours(0, 0, 0, 0); // Start from beginning of day
+
+    // Get daily customer growth data
+    const customerGrowthData = await Customer.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate },
+          isActive: true
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$createdAt' },
+            month: { $month: '$createdAt' },
+            day: { $dayOfMonth: '$createdAt' }
+          },
+          count: { $sum: 1 }
+        }
+      },
+      {
+        $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 }
+      }
+    ]);
+
+    // Create a complete date range and fill missing dates with 0
+    const dateMap = new Map();
+    const currentDate = new Date(startDate);
+    const endDate = new Date();
+
+    // Initialize all dates with 0 customers
+    while (currentDate <= endDate) {
+      const dateStr = currentDate.toISOString().split('T')[0];
+      dateMap.set(dateStr, 0);
+      currentDate.setDate(currentDate.getDate() + 1);
+    }
+
+    // Fill in actual data
+    customerGrowthData.forEach(item => {
+      const dateStr = `${item._id.year}-${String(item._id.month).padStart(2, '0')}-${String(item._id.day).padStart(2, '0')}`;
+      dateMap.set(dateStr, item.count);
+    });
+
+    // Convert to array format for chart
+    const chartData = Array.from(dateMap.entries()).map(([date, customers]) => ({
+      date,
+      customers,
+      formattedDate: new Date(date).toLocaleDateString('en-US', { 
+        month: 'short', 
+        day: 'numeric' 
+      })
+    }));
+
+    // Calculate summary statistics
+    const totalNewCustomers = chartData.reduce((sum, day) => sum + day.customers, 0);
+    const averagePerDay = (totalNewCustomers / daysBack).toFixed(1);
+    const maxDay = chartData.reduce((max, day) => 
+      day.customers > (max?.customers || 0) ? day : max, null
+    );
+
+    res.json({
+      success: true,
+      data: {
+        chartData,
+        summary: {
+          totalNewCustomers,
+          averagePerDay: parseFloat(averagePerDay),
+          maxDay,
+          period: `${daysBack} days`
+        },
+        dateRange: {
+          from: startDate.toISOString().split('T')[0],
+          to: new Date().toISOString().split('T')[0]
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error('Get customer growth daily error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+});
+
+export default router;
